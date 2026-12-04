@@ -69,6 +69,15 @@ def antique(image, strength=1.0):
     sepia[:, :, 2] = 0.189 * blue + 0.769 * green + 0.393 * red
     sepia = np.clip(sepia, 0, 255)
     result = (1 - strength) * source + strength * sepia
+    height, width = source.shape[:2]
+    x = (2 * np.arange(width) - (width - 1)) / max(width - 1, 1)
+    for row in range(height):
+        y = (2 * row - (height - 1)) / max(height - 1, 1)
+        distance = np.sqrt(x ** 2 + y ** 2)
+        border = np.clip((distance - 0.65) / 0.35, 0, 1)
+        shade = 1 - 0.18 * border ** 2
+        for channel in range(3):
+            result[row, :, channel] *= shade
     return to_uint8(result)
 
 
@@ -118,15 +127,26 @@ def scratches(image, count=12, noise=10.0, seed=None):
     height, width = source.shape[:2]
     random = np.random.default_rng(seed)
     grain = random.normal(0, noise, (height, width))
+    y, x = np.indices((height, width))
+    folds = np.zeros((height, width), dtype=np.float64)
+    size = min(height, width)
+    for _ in range(count):
+        center_x = random.uniform(0, width)
+        center_y = random.uniform(0, height)
+        angle = random.uniform(0, 2 * np.pi)
+        length = max(1, size * random.uniform(0.1, 0.4))
+        thickness = max(1, size * random.uniform(0.004, 0.012))
+        along = (x - center_x) * np.cos(angle) + (y - center_y) * np.sin(angle)
+        across = -(x - center_x) * np.sin(angle) + (y - center_y) * np.cos(angle)
+        across += thickness * np.sin(along / length * 4)
+        light = np.exp(-0.5 * ((across - thickness) / thickness) ** 2)
+        shadow = np.exp(-0.5 * ((across + thickness) / thickness) ** 2)
+        fade = np.exp(-0.5 * (along / length) ** 2)
+        folds += random.uniform(0.12, 0.25) * (light - shadow) * fade
+    texture = 1 + np.clip(folds, -0.3, 0.3)
     result = np.zeros(source.shape, dtype=np.float64)
     for channel in range(3):
-        result[:, :, channel] = source[:, :, channel] + grain
-    for _ in range(count):
-        column = random.integers(0, width)
-        start = random.integers(0, height)
-        end = random.integers(start + 1, height + 1)
-        shade = random.choice([0, 255])
-        result[start:end, column, :] = shade
+        result[:, :, channel] = source[:, :, channel] * texture + grain
     return to_uint8(result)
 
 
@@ -167,11 +187,18 @@ def neon(image, threshold=25.0, radius=4, glow=2.0):
     magnitude = np.hypot(gradient_x, gradient_y) / 4
     edges = np.clip(magnitude / 255, 0, 1)
     edges[magnitude <= threshold] = 0
-    light = edges + glow * blur(edges, radius)
+    height, width = edges.shape
+    padded = np.pad(edges, 1, mode="edge")
+    thick_edges = np.zeros_like(edges)
+    for row in range(3):
+        for column in range(3):
+            neighbors = padded[row:row + height, column:column + width]
+            thick_edges = np.maximum(thick_edges, neighbors)
+    light = np.clip(2 * thick_edges + 0.5 * glow * blur(thick_edges, radius), 0, 0.8)
     color = [255, 180, 40]
     result = np.zeros(source.shape, dtype=np.float64)
     for channel in range(3):
-        result[:, :, channel] = 0.1 * source[:, :, channel] + light * color[channel]
+        result[:, :, channel] = (1 - light) * source[:, :, channel] + light * color[channel]
     return to_uint8(result)
 
 

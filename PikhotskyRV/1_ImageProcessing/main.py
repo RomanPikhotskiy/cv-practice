@@ -34,7 +34,7 @@ def cli_argument_parser(argv=None):
                             help="Ширина перехода [0.01, 1], по умолчанию 0.3")
     elif selected.filter == "scratches":
         parser.add_argument("--count", type=int, default=12,
-                            help="Количество царапин >= 0, по умолчанию 12")
+                            help="Количество складок >= 0, по умолчанию 12")
         parser.add_argument("--noise", type=float, default=10.0,
                             help="Стандартное отклонение шума [0, 255], по умолчанию 10")
         parser.add_argument("--seed", type=int, default=None,
