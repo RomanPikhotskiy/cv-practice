@@ -74,8 +74,8 @@ def antique(image, strength=1.0):
     for row in range(height):
         y = (2 * row - (height - 1)) / max(height - 1, 1)
         distance = np.sqrt(x ** 2 + y ** 2)
-        border = np.clip((distance - 0.65) / 0.35, 0, 1)
-        shade = 1 - 0.18 * border ** 2
+        border = np.clip((distance)/ (1.4), 0, 1)
+        shade = 1 - border
         for channel in range(3):
             result[row, :, channel] *= shade
     return to_uint8(result)
@@ -110,7 +110,7 @@ def matte(image, softness=0.3):
     distance = np.zeros((height, width), dtype=np.float64)
     for row in range(height):
         distance[row] = np.sqrt(x_squared + y_squared[row])
-    white = np.clip((distance - (1 - softness)) / softness, 0, 1)
+    white = np.clip((distance - (1 - softness)), 0, 1)
     result = np.zeros(source.shape, dtype=np.float64)
     for channel in range(3):
         result[:, :, channel] = source[:, :, channel] * (1 - white) + 255 * white
@@ -120,29 +120,36 @@ def matte(image, softness=0.3):
 def scratches(image, count=12, noise=10.0, seed=None):
     if not isinstance(count, (int, np.integer)) or count < 0:
         raise ValueError("count должен быть целым неотрицательным числом")
+
     if seed is not None and (not isinstance(seed, (int, np.integer)) or seed < 0):
         raise ValueError("seed должен быть целым неотрицательным числом")
+
     check_range("noise", noise, 0, 255)
     source = check_image(image)
     height, width = source.shape[:2]
     random = np.random.default_rng(seed)
     grain = random.normal(0, noise, (height, width))
+
     y, x = np.indices((height, width))
     folds = np.zeros((height, width), dtype=np.float64)
     size = min(height, width)
+
     for _ in range(count):
-        center_x = random.uniform(0, width)
-        center_y = random.uniform(0, height)
-        angle = random.uniform(0, 2 * np.pi)
+        dx = x - random.uniform(0, width)
+        dy = y - random.uniform(0, height)
         length = max(1, size * random.uniform(0.1, 0.4))
-        thickness = max(1, size * random.uniform(0.004, 0.012))
-        along = (x - center_x) * np.cos(angle) + (y - center_y) * np.sin(angle)
-        across = -(x - center_x) * np.sin(angle) + (y - center_y) * np.cos(angle)
+        thickness = max(1, size * random.uniform(0.002, 0.008))
+        if random.integers(0, 2) == 0:
+            along, across = dx, dy
+        else:
+            along, across = dy, dx
+        slope = random.uniform(-1, 1)
+        across = across - slope * along
         across += thickness * np.sin(along / length * 4)
-        light = np.exp(-0.5 * ((across - thickness) / thickness) ** 2)
-        shadow = np.exp(-0.5 * ((across + thickness) / thickness) ** 2)
-        fade = np.exp(-0.5 * (along / length) ** 2)
-        folds += random.uniform(0.12, 0.25) * (light - shadow) * fade
+        light = np.clip(1 - np.abs(across - thickness) / thickness, 0, 1)
+        shadow = np.clip(1 - np.abs(across + thickness) / thickness, 0, 1)
+        folds += 0.15 * (light - shadow)
+
     texture = 1 + np.clip(folds, -0.3, 0.3)
     result = np.zeros(source.shape, dtype=np.float64)
     for channel in range(3):
@@ -177,6 +184,7 @@ def neon(image, threshold=25.0, radius=4, glow=2.0):
     if not isinstance(radius, (int, np.integer)) or not 0 <= radius <= 50:
         raise ValueError("radius должен быть целым числом от 0 до 50")
     source = check_image(image)
+
     gray = np.pad(brightness(source), 1, mode="edge")
     left = gray[:-2, :-2] + 2 * gray[1:-1, :-2] + gray[2:, :-2]
     right = gray[:-2, 2:] + 2 * gray[1:-1, 2:] + gray[2:, 2:]
@@ -186,7 +194,9 @@ def neon(image, threshold=25.0, radius=4, glow=2.0):
     gradient_y = bottom - top
     magnitude = np.hypot(gradient_x, gradient_y) / 4
     edges = np.clip(magnitude / 255, 0, 1)
+
     edges[magnitude <= threshold] = 0
+
     height, width = edges.shape
     padded = np.pad(edges, 1, mode="edge")
     thick_edges = np.zeros_like(edges)
