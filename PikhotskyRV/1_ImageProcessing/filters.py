@@ -145,7 +145,7 @@ def scratches(image, count=12, noise=10.0, seed=None):
             along, across = dy, dx
         slope = random.uniform(-1, 1)
         across = across - slope * along
-        across += thickness * np.sin(along / length * 4)
+        across += thickness * np.sin(along / length * 2)
         light = np.clip(1 - np.abs(across - thickness) / thickness, 0, 1)
         shadow = np.clip(1 - np.abs(across + thickness) / thickness, 0, 1)
         folds += 0.15 * (light - shadow)
