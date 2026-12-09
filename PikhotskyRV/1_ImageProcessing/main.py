@@ -43,7 +43,7 @@ def cli_argument_parser(argv=None):
         parser.add_argument("--threshold", type=float, default=25.0,
                             help="Порог градиента [0, 255], по умолчанию 25")
         parser.add_argument("--radius", type=int, default=4,
-                            help="Радиус свечения [0, 50], по умолчанию 4")
+                            help="Число проходов размытия [0, 50], по умолчанию 4")
         parser.add_argument("--glow", type=float, default=2.0,
                             help="Яркость свечения [0, 10], по умолчанию 2")
     return parser.parse_args(argv)

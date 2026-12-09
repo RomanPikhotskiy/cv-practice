@@ -69,6 +69,7 @@ def antique(image, strength=1.0):
     sepia[:, :, 2] = 0.189 * blue + 0.769 * green + 0.393 * red
     sepia = np.clip(sepia, 0, 255)
     result = (1 - strength) * source + strength * sepia
+
     height, width = source.shape[:2]
     x = (2 * np.arange(width) - (width - 1)) / max(width - 1, 1)
     for row in range(height):
@@ -158,23 +159,15 @@ def scratches(image, count=12, noise=10.0, seed=None):
 
 
 def blur(image, radius):
-    if radius == 0:
-        return image.copy()
-    offsets = np.arange(-radius, radius + 1)
-    sigma = max(radius / 2, 0.5)
-    weights = np.exp(-(offsets ** 2) / (2 * sigma ** 2))
-    weights /= weights.sum()
+    result = image.astype(np.float32)
     height, width = image.shape
-    padded = np.pad(image, ((0, 0), (radius, radius)), mode="edge")
-    horizontal = np.zeros_like(image)
-    for index, weight in enumerate(weights):
-        neighbors = padded[:, index:index + width]
-        horizontal += weight * neighbors
-    padded = np.pad(horizontal, ((radius, radius), (0, 0)), mode="edge")
-    result = np.zeros_like(image)
-    for index, weight in enumerate(weights):
-        neighbors = padded[index:index + height, :]
-        result += weight * neighbors
+    for _ in range(radius):
+        padded = np.pad(result, 1, mode="edge")
+        total = np.zeros_like(result)
+        for row in range(3):
+            for column in range(3):
+                total += padded[row:row + height, column:column + width]
+        result = total / 9
     return result
 
 
@@ -185,14 +178,12 @@ def neon(image, threshold=25.0, radius=4, glow=2.0):
         raise ValueError("radius должен быть целым числом от 0 до 50")
     source = check_image(image)
 
-    gray = np.pad(brightness(source), 1, mode="edge")
-    left = gray[:-2, :-2] + 2 * gray[1:-1, :-2] + gray[2:, :-2]
-    right = gray[:-2, 2:] + 2 * gray[1:-1, 2:] + gray[2:, 2:]
-    top = gray[:-2, :-2] + 2 * gray[:-2, 1:-1] + gray[:-2, 2:]
-    bottom = gray[2:, :-2] + 2 * gray[2:, 1:-1] + gray[2:, 2:]
-    gradient_x = right - left
-    gradient_y = bottom - top
-    magnitude = np.hypot(gradient_x, gradient_y) / 4
+    gray = brightness(source)
+    right = np.pad(gray, ((0, 0), (0, 1)), mode="edge")[:, 1:]
+    below = np.pad(gray, ((0, 1), (0, 0)), mode="edge")[1:, :]
+    gradient_x = right - gray
+    gradient_y = below - gray
+    magnitude = np.hypot(gradient_x, gradient_y)
     edges = np.clip(magnitude / 255, 0, 1)
 
     edges[magnitude <= threshold] = 0
@@ -204,11 +195,12 @@ def neon(image, threshold=25.0, radius=4, glow=2.0):
         for column in range(3):
             neighbors = padded[row:row + height, column:column + width]
             thick_edges = np.maximum(thick_edges, neighbors)
-    light = np.clip(2 * thick_edges + 0.5 * glow * blur(thick_edges, radius), 0, 0.8)
+    halo = blur(thick_edges, radius)
+    light = glow * (thick_edges + halo) / 2
     color = [255, 180, 40]
     result = np.zeros(source.shape, dtype=np.float64)
     for channel in range(3):
-        result[:, :, channel] = (1 - light) * source[:, :, channel] + light * color[channel]
+        result[:, :, channel] = source[:, :, channel] + light * color[channel]
     return to_uint8(result)
 
 
