@@ -42,7 +42,7 @@ def cli_argument_parser(argv=None):
                             help="Неотрицательное зерно генератора случайных чисел")
     elif selected.filter == "neon":
         parser.add_argument("--threshold", type=float, default=25.0,
-                            help="Порог градиента [0, 255], по умолчанию 25")
+                            help="Порог выделения контуров [0, 255], по умолчанию 25")
         parser.add_argument("--radius", type=int, default=4,
                             help="Число проходов размытия [0, 50], по умолчанию 4")
         parser.add_argument("--thick", type=int, default=2,

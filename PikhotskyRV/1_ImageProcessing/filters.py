@@ -3,9 +3,6 @@ from abc import ABC, abstractmethod
 import numpy as np
 
 
-NEON_GLOW = 2.0
-
-
 def check_image(image):
     error = "Ожидается непустое изображение uint8 с тремя каналами BGR"
     if not isinstance(image, np.ndarray):
@@ -198,12 +195,10 @@ def neon(image, threshold=25.0, radius=4, thick=2):
     gradient_x = right - gray
     gradient_y = below - gray
     magnitude = np.hypot(gradient_x, gradient_y)
-    edges = np.clip(magnitude / 255, 0, 1)
-
-    edges[magnitude <= threshold] = 0
+    edges = magnitude > threshold
 
     height, width = edges.shape
-    # Морфологическое расширение: берём максимум в квадрате вокруг пикселя.
+    # Морфологическое расширение: отмечаем пиксель, если рядом есть контур.
     padded = np.pad(edges, thick, mode="edge")
     thick_edges = np.zeros_like(edges)
     window = 2 * thick + 1
@@ -212,14 +207,13 @@ def neon(image, threshold=25.0, radius=4, thick=2):
         for column in range(window):
             neighbors = padded[row:row + height, column:column + width]
             thick_edges = np.maximum(thick_edges, neighbors)
-    # Чёткая линия и её размытая копия дают контур и мягкий ореол.
+    # Размытие расширяет область неона. Порог превращает ореол в маску.
     halo = blur(thick_edges, radius)
-    light = NEON_GLOW * (thick_edges + halo) / 2
-    color = [255, 180, 40]
-    result = np.zeros(source.shape, dtype=np.float64)
-    for channel in range(3):
-        result[:, :, channel] = source[:, :, channel] + light * color[channel]
-    return to_uint8(result)
+    neon_mask = thick_edges | (halo >= 0.05)
+
+    result = image.copy()
+    result[neon_mask] = [255, 255, 0]
+    return result
 
 
 class ImageFilter(ABC):
