@@ -9,6 +9,7 @@ from filters import FILTER_CLASSES, ImageFilter
 
 
 def cli_argument_parser(argv=None):
+    # Сначала узнаём имя фильтра, чтобы добавить в справку только его параметры.
     selector = argparse.ArgumentParser(add_help=False)
     selector.add_argument("-f", "--filter", choices=FILTER_CLASSES)
     selected, _ = selector.parse_known_args(argv)
@@ -44,12 +45,13 @@ def cli_argument_parser(argv=None):
                             help="Порог градиента [0, 255], по умолчанию 25")
         parser.add_argument("--radius", type=int, default=4,
                             help="Число проходов размытия [0, 50], по умолчанию 4")
-        parser.add_argument("--glow", type=float, default=2.0,
-                            help="Яркость свечения [0, 10], по умолчанию 2")
+        parser.add_argument("--thick", type=int, default=2,
+                            help="Расширение контура в пикселях [0, 10], по умолчанию 2")
     return parser.parse_args(argv)
 
 
 def read_image(filename):
+    # Чтение байтов отдельно от декодирования поддерживает пути с кириллицей.
     data = np.fromfile(filename, dtype=np.uint8)
     if data.size == 0:
         raise ValueError(f"Пустой файл: {filename}")
@@ -72,6 +74,7 @@ def save_image(filename, image):
 
 def main(argv=None):
     args = cli_argument_parser(argv)
+    # В конструктор передаём параметры эффекта, а имя фильтра и пути нужны main.
     parameters = {}
     for name, value in vars(args).items():
         if name not in ("input", "output", "filter"):

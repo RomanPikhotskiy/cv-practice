@@ -3,6 +3,9 @@ from abc import ABC, abstractmethod
 import numpy as np
 
 
+NEON_GLOW = 2.0
+
+
 def check_image(image):
     error = "Ожидается непустое изображение uint8 с тремя каналами BGR"
     if not isinstance(image, np.ndarray):
@@ -40,6 +43,7 @@ def resize(image, width, height):
             or width < 1 or height < 1):
         raise ValueError("Ширина и высота должны быть положительными целыми числами")
     old_height, old_width = image.shape[:2]
+    # Ближайший сосед: каждому новому столбцу сопоставляем столбец исходного изображения.
     columns = np.arange(width) * old_width // width
     result = np.zeros((height, width, 3), dtype=np.uint8)
     for row in range(height):
@@ -70,6 +74,7 @@ def antique(image, strength=1.0):
     sepia = np.clip(sepia, 0, 255)
     result = (1 - strength) * source + strength * sepia
 
+    # Виньетка: чем дальше пиксель от центра, тем меньше его яркость.
     height, width = source.shape[:2]
     x = (2 * np.arange(width) - (width - 1)) / max(width - 1, 1)
     for row in range(height):
@@ -111,6 +116,7 @@ def matte(image, softness=0.3):
     distance = np.zeros((height, width), dtype=np.float64)
     for row in range(height):
         distance[row] = np.sqrt(x_squared + y_squared[row])
+    # Маска хранит долю белого цвета для каждого пикселя.
     white = np.clip((distance - (1 - softness)), 0, 1)
     result = np.zeros(source.shape, dtype=np.float64)
     for channel in range(3):
@@ -128,33 +134,38 @@ def scratches(image, count=12, noise=10.0, seed=None):
     check_range("noise", noise, 0, 255)
     source = check_image(image)
     height, width = source.shape[:2]
+
     random = np.random.default_rng(seed)
     grain = random.normal(0, noise, (height, width))
 
+    # x и y — таблицы номеров столбцов и строк для всех пикселей.
     y, x = np.indices((height, width))
     folds = np.zeros((height, width), dtype=np.float64)
-    size = min(height, width)
+    thickness = max(1, min(height, width) * 0.005)
 
     for _ in range(count):
-        dx = x - random.uniform(0, width)
-        dy = y - random.uniform(0, height)
-        length = max(1, size * random.uniform(0.1, 0.4))
-        thickness = max(1, size * random.uniform(0.002, 0.008))
-        if random.integers(0, 2) == 0:
-            along, across = dx, dy
-        else:
-            along, across = dy, dx
         slope = random.uniform(-1, 1)
-        across = across - slope * along
-        across += thickness * np.sin(along / length * 2)
-        light = np.clip(1 - np.abs(across - thickness) / thickness, 0, 1)
-        shadow = np.clip(1 - np.abs(across + thickness) / thickness, 0, 1)
+
+        # Выбираем направление прямой и считаем смещение от неё по одной оси.
+        if random.integers(0, 2) == 0:
+            position = random.uniform(0, height)
+            distance = y - (position + slope * x)
+        else:
+            position = random.uniform(0, width)
+            distance = x - (position + slope * y)
+
+        # Светлая и тёмная полосы по разные стороны прямой имитируют складку.
+        light = np.clip(1 - np.abs(distance - thickness) / thickness, 0, 1)
+        shadow = np.clip(1 - np.abs(distance + thickness) / thickness, 0, 1)
+
         folds += 0.15 * (light - shadow)
 
     texture = 1 + np.clip(folds, -0.3, 0.3)
     result = np.zeros(source.shape, dtype=np.float64)
+
     for channel in range(3):
         result[:, :, channel] = source[:, :, channel] * texture + grain
+
     return to_uint8(result)
 
 
@@ -162,6 +173,7 @@ def blur(image, radius):
     result = image.astype(np.float32)
     height, width = image.shape
     for _ in range(radius):
+        # Повторяем крайние пиксели, чтобы усреднить окно 3×3 даже на границе.
         padded = np.pad(result, 1, mode="edge")
         total = np.zeros_like(result)
         for row in range(3):
@@ -171,13 +183,15 @@ def blur(image, radius):
     return result
 
 
-def neon(image, threshold=25.0, radius=4, glow=2.0):
+def neon(image, threshold=25.0, radius=4, thick=2):
     check_range("threshold", threshold, 0, 255)
-    check_range("glow", glow, 0, 10)
     if not isinstance(radius, (int, np.integer)) or not 0 <= radius <= 50:
         raise ValueError("radius должен быть целым числом от 0 до 50")
+    if not isinstance(thick, (int, np.integer)) or not 0 <= thick <= 10:
+        raise ValueError("thick должен быть целым числом от 0 до 10")
     source = check_image(image)
 
+    # Разности яркости с правым и нижним соседями показывают резкие переходы.
     gray = brightness(source)
     right = np.pad(gray, ((0, 0), (0, 1)), mode="edge")[:, 1:]
     below = np.pad(gray, ((0, 1), (0, 0)), mode="edge")[1:, :]
@@ -189,14 +203,18 @@ def neon(image, threshold=25.0, radius=4, glow=2.0):
     edges[magnitude <= threshold] = 0
 
     height, width = edges.shape
-    padded = np.pad(edges, 1, mode="edge")
+    # Морфологическое расширение: берём максимум в квадрате вокруг пикселя.
+    padded = np.pad(edges, thick, mode="edge")
     thick_edges = np.zeros_like(edges)
-    for row in range(3):
-        for column in range(3):
+    window = 2 * thick + 1
+
+    for row in range(window):
+        for column in range(window):
             neighbors = padded[row:row + height, column:column + width]
             thick_edges = np.maximum(thick_edges, neighbors)
+    # Чёткая линия и её размытая копия дают контур и мягкий ореол.
     halo = blur(thick_edges, radius)
-    light = glow * (thick_edges + halo) / 2
+    light = NEON_GLOW * (thick_edges + halo) / 2
     color = [255, 180, 40]
     result = np.zeros(source.shape, dtype=np.float64)
     for channel in range(3):
@@ -274,13 +292,13 @@ class Scratches(ImageFilter):
 
 
 class Neon(ImageFilter):
-    def __init__(self, threshold=25.0, radius=4, glow=2.0):
+    def __init__(self, threshold=25.0, radius=4, thick=2):
         self.threshold = threshold
         self.radius = radius
-        self.glow = glow
+        self.thick = thick
 
     def apply_filter(self, image):
-        return neon(image, self.threshold, self.radius, self.glow)
+        return neon(image, self.threshold, self.radius, self.thick)
 
 
 FILTER_CLASSES = {
