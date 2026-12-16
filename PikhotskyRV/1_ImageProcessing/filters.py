@@ -1,5 +1,7 @@
 from abc import ABC, abstractmethod
+from pathlib import Path
 
+import cv2
 import numpy as np
 
 
@@ -121,84 +123,95 @@ def matte(image, softness=0.3):
     return to_uint8(result)
 
 
-def scratches(image, count=12, noise=10.0, seed=None):
-    if not isinstance(count, (int, np.integer)) or count < 0:
-        raise ValueError("count должен быть целым неотрицательным числом")
-
+def scratches(image, noise=10.0, seed=None, texture_strength=0.6):
     if seed is not None and (not isinstance(seed, (int, np.integer)) or seed < 0):
         raise ValueError("seed должен быть целым неотрицательным числом")
 
     check_range("noise", noise, 0, 255)
+    check_range("texture-strength", texture_strength, 0, 1)
     source = check_image(image)
     height, width = source.shape[:2]
+    if texture_strength > 0:
+        texture_path = Path(__file__).with_name("textures") / "scratches.png"
+        data = np.fromfile(texture_path, dtype=np.uint8)
+        if data.size == 0:
+            raise ValueError(f"Пустой файл текстуры: {texture_path}")
+        texture = cv2.imdecode(data, cv2.IMREAD_GRAYSCALE)
+        if texture is None:
+            raise ValueError(f"Не удалось прочитать текстуру: {texture_path}")
 
-    random = np.random.default_rng(seed)
-    grain = random.normal(0, noise, (height, width))
+        # Ближайший сосед подгоняет текстуру под размер фотографии.
+        texture_height, texture_width = texture.shape
+        rows = np.arange(height) * texture_height // height
+        columns = np.arange(width) * texture_width // width
+        texture = texture[rows[:, None], columns]
+        alpha = (texture.astype(np.float32) / 255) * texture_strength
+        for channel in range(3):
+            layer = source[:, :, channel]
+            layer += (255 - layer) * alpha
 
-    # x и y — таблицы номеров столбцов и строк для всех пикселей.
-    y, x = np.indices((height, width))
-    folds = np.zeros((height, width), dtype=np.float64)
-    thickness = max(1, min(height, width) * 0.005)
-
-    for _ in range(count):
-        slope = random.uniform(-1, 1)
-
-        # Выбираем направление прямой и считаем смещение от неё по одной оси.
-        if random.integers(0, 2) == 0:
-            position = random.uniform(0, height)
-            distance = y - (position + slope * x)
-        else:
-            position = random.uniform(0, width)
-            distance = x - (position + slope * y)
-
-        # Светлая и тёмная полосы по разные стороны прямой имитируют складку.
-        light = np.clip(1 - np.abs(distance - thickness) / thickness, 0, 1)
-        shadow = np.clip(1 - np.abs(distance + thickness) / thickness, 0, 1)
-
-        folds += 0.15 * (light - shadow)
-
-    texture = 1 + np.clip(folds, -0.3, 0.3)
-    result = np.zeros(source.shape, dtype=np.float64)
-
-    for channel in range(3):
-        result[:, :, channel] = source[:, :, channel] * texture + grain
-
-    return to_uint8(result)
+    if noise > 0:
+        random = np.random.default_rng(seed)
+        grain = random.normal(0, noise, (height, width))
+        for channel in range(3):
+            source[:, :, channel] += grain
+    return to_uint8(source)
 
 
 def blur(image, radius):
     result = image.astype(np.float32)
+
+    if radius == 0:
+        return result
+
+    offsets = np.arange(-radius, radius + 1)
+    sigma = radius / 2
+    weights = np.exp(-offsets ** 2 / (2 * sigma ** 2))
+    weights /= weights.sum()
+
     height, width = image.shape
-    for _ in range(radius):
-        # Повторяем крайние пиксели, чтобы усреднить окно 3×3 даже на границе.
-        padded = np.pad(result, 1, mode="edge")
+
+    for axis in range(2):
+        if axis == 0:
+            padded = np.pad(result, ((0, 0), (radius, radius)), mode="edge")
+        else:
+            padded = np.pad(result, ((radius, radius), (0, 0)), mode="edge")
         total = np.zeros_like(result)
-        for row in range(3):
-            for column in range(3):
-                total += padded[row:row + height, column:column + width]
-        result = total / 9
+
+        for i, weight in enumerate(weights):
+            if axis == 0:
+                total += weight * padded[:, i:i + width]
+            else:
+                total += weight * padded[i:i + height, :]
+        result = total
+
     return result
 
 
-def neon(image, threshold=25.0, radius=4, thick=2):
+def neon(image, threshold=25.0, radius=4, thick=1):
     check_range("threshold", threshold, 0, 255)
+
     if not isinstance(radius, (int, np.integer)) or not 0 <= radius <= 50:
         raise ValueError("radius должен быть целым числом от 0 до 50")
+
     if not isinstance(thick, (int, np.integer)) or not 0 <= thick <= 10:
         raise ValueError("thick должен быть целым числом от 0 до 10")
+
     source = check_image(image)
 
-    # Разности яркости с правым и нижним соседями показывают резкие переходы.
+    # Поиск границ
     gray = brightness(source)
     right = np.pad(gray, ((0, 0), (0, 1)), mode="edge")[:, 1:]
     below = np.pad(gray, ((0, 1), (0, 0)), mode="edge")[1:, :]
+
     gradient_x = right - gray
     gradient_y = below - gray
     magnitude = np.hypot(gradient_x, gradient_y)
+
     edges = magnitude > threshold
 
+    # Расширение границ
     height, width = edges.shape
-    # Морфологическое расширение: отмечаем пиксель, если рядом есть контур.
     padded = np.pad(edges, thick, mode="edge")
     thick_edges = np.zeros_like(edges)
     window = 2 * thick + 1
@@ -207,13 +220,21 @@ def neon(image, threshold=25.0, radius=4, thick=2):
         for column in range(window):
             neighbors = padded[row:row + height, column:column + width]
             thick_edges = np.maximum(thick_edges, neighbors)
-    # Размытие расширяет область неона. Порог превращает ореол в маску.
-    halo = blur(thick_edges, radius)
-    neon_mask = thick_edges | (halo >= 0.05)
 
-    result = image.copy()
-    result[neon_mask] = [255, 255, 0]
-    return result
+    # Цветное свечение
+    if radius > 0:
+        halo = np.clip(2 * blur(thick_edges, radius), 0, 1)
+        color = [255, 35, 230]
+
+        for channel in range(3):
+            source[:, :, channel] = (
+                (1 - halo) * source[:, :, channel]
+                + halo * color[channel]
+            )
+    # Белая сердцевина
+    source[thick_edges] = 255
+
+    return to_uint8(source)
 
 
 class ImageFilter(ABC):
@@ -276,17 +297,17 @@ class Matte(ImageFilter):
 
 
 class Scratches(ImageFilter):
-    def __init__(self, count=12, noise=10.0, seed=None):
-        self.count = count
+    def __init__(self, noise=10.0, seed=None, texture_strength=0.6):
         self.noise = noise
         self.seed = seed
+        self.texture_strength = texture_strength
 
     def apply_filter(self, image):
-        return scratches(image, self.count, self.noise, self.seed)
+        return scratches(image, self.noise, self.seed, self.texture_strength)
 
 
 class Neon(ImageFilter):
-    def __init__(self, threshold=25.0, radius=4, thick=2):
+    def __init__(self, threshold=25.0, radius=4, thick=1):
         self.threshold = threshold
         self.radius = radius
         self.thick = thick

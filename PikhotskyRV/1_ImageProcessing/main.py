@@ -34,8 +34,8 @@ def cli_argument_parser(argv=None):
         parser.add_argument("--softness", type=float, default=0.3,
                             help="Ширина перехода [0.01, 1], по умолчанию 0.3")
     elif selected.filter == "scratches":
-        parser.add_argument("--count", type=int, default=12,
-                            help="Количество складок >= 0, по умолчанию 12")
+        parser.add_argument("--texture-strength", type=float, default=0.6,
+                            help="Сила наложения текстуры [0, 1], по умолчанию 0.6")
         parser.add_argument("--noise", type=float, default=10.0,
                             help="Стандартное отклонение шума [0, 255], по умолчанию 10")
         parser.add_argument("--seed", type=int, default=None,
@@ -44,9 +44,9 @@ def cli_argument_parser(argv=None):
         parser.add_argument("--threshold", type=float, default=25.0,
                             help="Порог выделения контуров [0, 255], по умолчанию 25")
         parser.add_argument("--radius", type=int, default=4,
-                            help="Число проходов размытия [0, 50], по умолчанию 4")
-        parser.add_argument("--thick", type=int, default=2,
-                            help="Расширение контура в пикселях [0, 10], по умолчанию 2")
+                            help="Радиус гауссова размытия в пикселях [0, 50], по умолчанию 4")
+        parser.add_argument("--thick", type=int, default=1,
+                            help="Расширение контура в пикселях [0, 10], по умолчанию 1")
     return parser.parse_args(argv)
 
 
