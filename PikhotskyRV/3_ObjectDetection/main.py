@@ -15,28 +15,26 @@ ROOT = Path(__file__).resolve().parent
 
 
 def cli_argument_parser(argv=None):
-    parser = argparse.ArgumentParser(description="Детектирование автомобилей через OpenCV DNN")
+    parser = argparse.ArgumentParser()
     parser.add_argument("mode", choices=("test", "validate"))
-    parser.add_argument("--input", type=Path, required=True, help="Изображение, видео или папка кадров")
+    parser.add_argument("--input", type=Path, required=True)
     parser.add_argument("--model", choices=MODELS, default="yolo11s")
-    parser.add_argument("--weights", type=Path, help="Путь к весам ONNX для выбранной модели")
+    parser.add_argument("--weights", type=Path)
     parser.add_argument("--classes", type=Path, default=ROOT / "coco.names")
-    parser.add_argument("--output", type=Path, help="Папка результатов или выходной видеофайл")
-    parser.add_argument("--annotations", type=Path, help="Файл разметки для validate")
+    parser.add_argument("--output", type=Path)
+    parser.add_argument("--annotations", type=Path)
     parser.add_argument("--conf", type=float, default=0.25)
     parser.add_argument("--nms", type=float, default=0.45)
     parser.add_argument("--iou", type=float, default=0.50)
-    parser.add_argument("--batch", type=int, default=4, help="Число кадров в пачке, от 1 до 32")
+    parser.add_argument("--batch", type=int, default=4)
     options = parser.parse_args(argv)
     for key in ("conf", "nms", "iou"):
         if not 0 < getattr(options, key) <= 1:
             parser.error(f"--{key} должен быть больше 0 и не больше 1")
     if not 1 <= options.batch <= 32:
         parser.error("--batch должен быть от 1 до 32")
-    if (options.mode == "validate") != (options.annotations is not None):
-        parser.error("--annotations требуется только в режиме validate")
-    if options.output and options.output.resolve() == options.input.resolve():
-        parser.error("Вход и выход должны иметь разные пути")
+    if options.mode == "validate" and options.annotations is None:
+        parser.error("Для validate укажите --annotations")
     return options
 
 
@@ -49,6 +47,7 @@ def image_inference_pipeline(path, model, writer=None):
 
 
 def video_inference_pipeline(reader, model, batch_size, writer=None):
+    # Читаем и записываем пачками, но в сеть каждый кадр подаётся отдельно.
     for batch in reader.batches(batch_size):
         rendered = []
         for frame in batch:
@@ -69,28 +68,24 @@ def main(argv=None):
         single = path.is_file() and path.suffix.lower() in IMAGES
         if single and options.mode == "validate":
             raise ValueError("Для validate нужна папка кадров или видео.")
-        if not single:
-            reader = FrameReader.create(path)
-        annotations = load_ground_truth(options.annotations) if options.annotations else None
         weights = options.weights or ROOT / "models" / f"{options.model}.onnx"
         model = Yolo(options.model, weights, read_classnames(options.classes), options.conf, options.nms)
-        if options.output:
-            if single:
-                if options.output.suffix.lower() in {".mp4", ".avi"} | IMAGES:
-                    raise ValueError("Для одного изображения укажите папку результата.")
-                target = (options.output / path.name).resolve()
-                if target == path.resolve():
-                    raise ValueError("Результат не должен перезаписать входное изображение.")
-                writer = DirectoryFrameWriter(options.output)
-            else:
-                writer = FrameWriter.create(options.output, reader.fps)
         logging.info("Модель %s, источник %s", options.model, path)
+
         if single:
+            if options.output:
+                writer = DirectoryFrameWriter(options.output)
             predictions = image_inference_pipeline(path, model, writer)
         else:
+            reader = FrameReader.create(path)
+            if options.output:
+                # Для видео берём частоту исходных кадров, чтобы сохранить скорость.
+                writer = FrameWriter.create(options.output, reader.fps)
             predictions = video_inference_pipeline(reader, model, options.batch, writer)
 
         if options.mode == "validate":
+            annotations = load_ground_truth(options.annotations)
+            # Генератор отдаёт рамки по мере обработки. Счётчики суммируются по всем кадрам.
             count, tp, fp, fn = evaluate_dataset(predictions, annotations, options.iou)
             tpr, fdr = calculate_metrics(tp, fp, fn)
             print(json.dumps(dict(frames=count, TP=tp, FP=fp, FN=fn, TPR=tpr, FDR=fdr)))
@@ -105,6 +100,7 @@ def main(argv=None):
         logging.error("%s", error)
         return 1
     finally:
+        # Закрываем входной и выходной файлы даже при ошибке в середине обработки.
         if reader:
             reader.release()
         if writer:

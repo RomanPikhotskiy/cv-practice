@@ -28,6 +28,7 @@ def download(model, directory):
         return
     temporary = destination.with_suffix(".part")
     try:
+        # Подменяем файл модели только после полной загрузки и проверки SHA-256.
         with urlopen(f"{BASE}/{model}.onnx", timeout=60) as response, temporary.open("wb") as stream:
             shutil.copyfileobj(response, stream)
         if checksum(temporary) != HASHES[model]:
@@ -39,9 +40,8 @@ def download(model, directory):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Загрузка весов ONNX для лабораторной")
-    parser.add_argument("models", nargs="*", metavar="MODEL",
-                        help="yolov5s, yolov8s, yolo11s. Без аргументов скачиваются все три.")
+    parser = argparse.ArgumentParser()
+    parser.add_argument("models", nargs="*", metavar="MODEL")
     args = parser.parse_args()
     for model in args.models:
         if model not in HASHES:
