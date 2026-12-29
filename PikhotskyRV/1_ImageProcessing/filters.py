@@ -23,6 +23,7 @@ def check_range(name, value, minimum, maximum):
 
 
 def to_uint8(image):
+    # После вычислений ограничиваем яркость и округляем её до целых чисел.
     image = np.clip(image, 0, 255)
     image = np.rint(image)
     return image.astype(np.uint8)
@@ -87,6 +88,7 @@ def antique(image, strength=1.0):
 
 
 def fade(image, strength=0.5):
+    # Выцветание смешивает цвета с серым и делает тени светлее.
     check_range("strength", strength, 0, 1)
     source = check_image(image)
     gray = brightness(source)
@@ -99,6 +101,7 @@ def fade(image, strength=0.5):
 
 
 def film(image, gamma=1.0):
+    # Негатив меняет светлое на тёмное. Гамма регулирует промежуточные тона.
     check_range("gamma", gamma, 0.1, 5)
     source = check_image(image) / 255
     return to_uint8(255 * (1 - source) ** gamma)
@@ -165,6 +168,7 @@ def blur(image, radius):
         return result
 
     offsets = np.arange(-radius, radius + 1)
+    # В гауссовом размытии ближние соседи влияют сильнее дальних.
     sigma = radius / 2
     weights = np.exp(-offsets ** 2 / (2 * sigma ** 2))
     weights /= weights.sum()
@@ -210,7 +214,7 @@ def neon(image, threshold=25.0, radius=4, thick=1):
 
     edges = magnitude > threshold
 
-    # Расширение границ
+    # Расширяем линию: отмечаем пиксель, если в окне вокруг него есть граница.
     height, width = edges.shape
     padded = np.pad(edges, thick, mode="edge")
     thick_edges = np.zeros_like(edges)
