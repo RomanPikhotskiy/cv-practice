@@ -59,6 +59,7 @@ def evaluate_dataset(predictions, ground_truth, threshold):
 
 
 def calculate_metrics(tp, fp, fn):
+    # Считаем долю найденных машин и долю лишних рамок. При делении на ноль берём 0.
     tpr = tp / (tp + fn) if tp + fn else 0.0
     fdr = fp / (tp + fp) if tp + fp else 0.0
     return tpr, fdr

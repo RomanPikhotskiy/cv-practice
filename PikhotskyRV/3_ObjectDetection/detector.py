@@ -98,6 +98,7 @@ class Yolo(ModelWrapper):
         return self.net.forward()
 
     def process_output(self, image, output):
+        # Четыре числа задают рамку, дальше идут оценки классов и, у v5, оценка наличия объекта.
         fields = 4 + int(self.objectness) + len(self.labels)
         # У v5 кандидаты уже в строках. У v8 и 11 они в столбцах, поэтому нужен .T.
         rows = output[0] if self.objectness else output[0].T

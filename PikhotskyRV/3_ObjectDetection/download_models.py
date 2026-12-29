@@ -16,6 +16,7 @@ HASHES = {
 def checksum(path):
     with path.open("rb") as stream:
         digest = hashlib.sha256()
+        # Считаем отпечаток файла по частям, чтобы не загружать все веса в память.
         for block in iter(lambda: stream.read(1024 * 1024), b""):
             digest.update(block)
     return digest.hexdigest()
